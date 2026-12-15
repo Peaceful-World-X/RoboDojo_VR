@@ -1,0 +1,11 @@
+{
+  "image": "robodojo-capture:5.1.0",
+  "bundle": "./bundle",
+  "assets": "./assets/Assets",
+  "output": "./output",
+  "cache": "./cache",
+  "gpu": 0,
+  "minimum_free_mib": 9000,
+  "accept_eula": false,
+  "sim_python": "/opt/conda/envs/robodojo/bin/python"
+}

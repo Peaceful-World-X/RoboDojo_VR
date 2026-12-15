@@ -1,0 +1,8 @@
+{
+  "base_image_id": "sha256:87ff787b25cca51c88646688b231274f959e08453a08613ccb19bc9e54f0fb0c",
+  "image": "robodojo-vr-dev:0.1.0",
+  "assets": "../RoboDojo/assets/Assets",
+  "output": "output",
+  "cache": "cache",
+  "host_input_port": 60063
+}

@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "robodojo-vr-input"
+version = "0.1.0"
+description = "Standalone host-side XR input and mock receiver for RoboDojo"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+robodojo-vr-input = "robodojo_vr_input.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["robodojo_vr_input*"]

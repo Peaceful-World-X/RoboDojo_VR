@@ -1,0 +1,21 @@
+# Single-environment RoboDojo smoke configuration for the trained stack-three-bowls EMA policy.
+# Keep the official ARX X5 observation contract (25 Hz, three RGB cameras, 14-D state).
+config_name: arx_x5
+
+config:
+  sim: sim_config_xbrain_smoke
+  scene: default
+  robot: dual_x5
+  camera: camera_config
+
+observation:
+  collect_freq: 25
+  robot:
+    joint_states: true
+    world_ee_state: true
+  vision:
+    approximate_depth: false
+    depth: false
+    intrinsic_matrix: false
+    extrinsic_matrix: false
+    shape: true

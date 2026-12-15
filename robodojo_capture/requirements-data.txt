@@ -1,0 +1,9 @@
+# Separate from Isaac's Python environment.
+lerobot==0.3.2
+numpy==1.26.4
+h5py==3.12.1
+opencv-python-headless==4.11.0.86
+av==14.2.0
+PyYAML==6.0.2
+transforms3d==0.4.2
+pyarrow==20.0.0

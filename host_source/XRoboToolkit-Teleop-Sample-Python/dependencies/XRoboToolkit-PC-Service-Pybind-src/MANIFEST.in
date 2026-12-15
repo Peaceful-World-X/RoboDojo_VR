@@ -1,0 +1,3 @@
+include CMakeLists.txt sdk_runtime.py
+recursive-include bindings *.cpp *.h
+recursive-include tests *.cpp

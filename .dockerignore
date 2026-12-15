@@ -1,0 +1,10 @@
+*
+!bundle/
+!bundle/RoboDojo/
+!bundle/RoboDojo/**
+!robodojo_capture/
+!robodojo_capture/**
+!vr/
+!vr/**
+**/__pycache__
+**/.git

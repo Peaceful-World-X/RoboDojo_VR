@@ -1,0 +1,17 @@
+# RoboDojo real-robot metadata entry for the dual-arm Piper X platform.
+# Real hardware connection details are supplied by the official real client.
+config_name: piper_x
+
+config:
+  robot: piper_x
+
+observation:
+  collect_freq: 25
+  robot:
+    joint_states: true
+  vision:
+    approximate_depth: false
+    depth: false
+    intrinsic_matrix: false
+    extrinsic_matrix: false
+    shape: true

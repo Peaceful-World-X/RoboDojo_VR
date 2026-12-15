@@ -1,0 +1,144 @@
+# syntax=docker/dockerfile:1
+# UNVERIFIED build recipe, not a tested image or a complete dependency lock.
+# Build context is the stage output containing these sibling directories:
+#   RoboDojo/          (vendored sources, without .git)
+#   robodojo_capture/  (capture tools and these three recipe files)
+# Example, after reviewing/accepting NVIDIA's Isaac Sim/Omniverse license:
+# docker build -f STAGE/robodojo_capture/Dockerfile.sim \
+#   --build-arg ACCEPT_EULA=Y -t robodojo-sim:isaac5.1 STAGE
+# No host conda, policy environment, private user paths or Git checkout required.
+# External Assets must be prepared for /workspace/RoboDojo/Assets and mounted there.
+# Launcher Python: /opt/conda/envs/robodojo/bin/python
+# The launcher owns GPU selection, volumes, commands and runtime verification.
+
+ARG CUDA_IMAGE=nvidia/cuda:12.8.1-cudnn-devel-ubuntu22.04
+FROM ${CUDA_IMAGE}
+SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
+
+# License acceptance is explicit. Privacy consent is deliberately NOT set.
+ARG ACCEPT_EULA
+RUN test "${ACCEPT_EULA:-}" = Y || { printf '%s\n' 'Review the NVIDIA Isaac Sim license, then pass --build-arg ACCEPT_EULA=Y.' >&2; exit 1; }
+ENV ACCEPT_EULA=${ACCEPT_EULA} \
+    OMNI_KIT_ACCEPT_EULA=${ACCEPT_EULA} \
+    DEBIAN_FRONTEND=noninteractive \
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=all \
+    CUDA_HOME=/usr/local/cuda \
+    PATH=/opt/conda/envs/robodojo/bin:/opt/conda/bin:/usr/local/cuda/bin:${PATH} \
+    PYTHONNOUSERSITE=1 \
+    PIP_USER=0 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1 \
+    TERM=xterm-256color \
+    FORCE_CUDA=1 \
+    TORCH_CUDA_ARCH_LIST=8.9
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl build-essential cmake ninja-build pkg-config \
+        ffmpeg netcat-openbsd libgl1 libglu1-mesa libglib2.0-0 \
+        libx11-6 libxext6 libxrender1 libsm6 libice6 libxrandr2 libxi6 \
+        libxcursor1 libxinerama1 libxt6 libegl1 libvulkan1 vulkan-tools \
+    && rm -rf /var/lib/apt/lists/*
+
+# Miniforge keeps conda on conda-forge instead of silently accepting Anaconda's
+# default-channel terms. The installer/tag is not a hash-locked supply chain.
+ARG CONDA_INSTALLER_URL=https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-x86_64.sh
+RUN test "$(uname -m)" = x86_64 \
+    && curl -fL --retry 3 "${CONDA_INSTALLER_URL}" -o /tmp/conda-installer.sh \
+    && bash /tmp/conda-installer.sh -b -p /opt/conda \
+    && rm /tmp/conda-installer.sh \
+    && /opt/conda/bin/conda create --yes --override-channels -c conda-forge \
+        --prefix /opt/conda/envs/robodojo python=3.11 pip \
+    && /opt/conda/bin/conda clean --all --yes
+ENV CONDA_PREFIX=/opt/conda/envs/robodojo \
+    CONDA_DEFAULT_ENV=robodojo
+
+COPY robodojo_capture/constraints-sim.txt robodojo_capture/requirements-sim.txt /opt/robodojo-build/
+ENV PIP_CONSTRAINT=/opt/robodojo-build/constraints-sim.txt
+RUN python -m pip install 'pip<26' 'setuptools>=77,<81' 'setuptools-scm>=8,<9' wheel==0.45.1 toml \
+    && python -m pip install torch==2.7.0+cu128 torchvision==0.22.0+cu128 torchaudio==2.7.0+cu128 \
+        --index-url https://download.pytorch.org/whl/cu128 \
+    && python -m pip install -r /opt/robodojo-build/requirements-sim.txt \
+        --extra-index-url https://pypi.nvidia.com
+
+WORKDIR /workspace/RoboDojo
+COPY RoboDojo/third_party/ /workspace/RoboDojo/third_party/
+# Remove directory and submodule-file forms BEFORE package metadata/build hooks.
+# No git init, git submodule update, remote branch update, or network Git install.
+RUN find third_party -name .git -prune -exec rm -rf '{}' +
+
+# The supplied IsaacLab snapshot declares starlette==0.49.1, whereas the project's
+# Isaac 5.1 installer pins 0.45.3. Make this compatibility adaptation explicit,
+# fail on an unexpected declaration, and alter only the copy inside the image.
+# This resolves metadata conflict; it does NOT establish runtime compatibility.
+RUN python - <<'PY'
+from pathlib import Path
+p = Path('third_party/IsaacLab/source/isaaclab/setup.py')
+s = p.read_text()
+old, new = '"starlette==0.49.1"', '"starlette==0.45.3"'
+if old in s:
+    assert s.count(old) == 1, 'Ambiguous IsaacLab starlette declaration'
+    p.write_text(s.replace(old, new))
+else:
+    assert new in s, 'Review this IsaacLab snapshot against Isaac Sim 5.1 constraints'
+PY
+# Install the vendored extensions directly, as editable packages so all extension
+# configs/resources remain available. No RL/IL extras; no installer side effects.
+RUN python -m pip install --no-build-isolation \
+        -e third_party/IsaacLab/source/isaaclab \
+        -e third_party/IsaacLab/source/isaaclab_assets \
+        -e third_party/IsaacLab/source/isaaclab_tasks \
+        -e third_party/IsaacLab/source/isaaclab_rl \
+        -e third_party/IsaacLab/source/isaaclab_mimic \
+        -e third_party/IsaacLab/source/isaaclab_contrib
+
+# A source archive has no SCM tags. Use an honest synthetic distribution version;
+# callers may supply a PEP 440 version derived from their recorded vendored ref.
+# Scope the override to this build command, not all packages or the runtime.
+# Current CuRobo uses cuda.core/NVRTC JIT by default: retain CUDA sources/toolchain;
+# image build does not prove kernels have compiled or run on a GPU.
+ARG CUROBO_BUILD_VERSION=0.0.0+vendored
+RUN SETUPTOOLS_SCM_PRETEND_VERSION_FOR_NVIDIA_CUROBO="${CUROBO_BUILD_VERSION}" \
+        python -m pip install --no-build-isolation -e 'third_party/curobo[cu12]'
+
+# Explicit copies avoid overwriting installed third_party or baking staged Assets,
+# policy weights and outputs into the image. The staging tool owns source filtering.
+COPY RoboDojo/env/ /workspace/RoboDojo/env/
+COPY RoboDojo/env_cfg/ /workspace/RoboDojo/env_cfg/
+COPY RoboDojo/task/ /workspace/RoboDojo/task/
+COPY RoboDojo/src/ /workspace/RoboDojo/src/
+COPY RoboDojo/utils/ /workspace/RoboDojo/utils/
+COPY RoboDojo/scripts/ /workspace/RoboDojo/scripts/
+COPY RoboDojo/XPolicyLab/ /workspace/RoboDojo/XPolicyLab/
+COPY RoboDojo/pyproject.toml RoboDojo/README.md RoboDojo/LICENSE /workspace/RoboDojo/
+COPY robodojo_capture/ /workspace/robodojo_capture/
+RUN find /workspace -name .git -prune -exec rm -rf '{}' + \
+    && mkdir -p /workspace/RoboDojo/eval_result
+
+# NVIDIA libraries are injected by the target host's Container Toolkit.
+# Pin one runtime ICD; the launcher must check this path on its target host.
+RUN mkdir -p /usr/share/glvnd/egl_vendor.d \
+    && printf '%s\n' '{"file_format_version":"1.0.0","ICD":{"library_path":"libEGL_nvidia.so.0"}}' \
+        > /usr/share/glvnd/egl_vendor.d/10_nvidia.json
+ENV VK_ICD_FILENAMES=/etc/vulkan/icd.d/nvidia_icd.json \
+    VK_DRIVER_FILES=/etc/vulkan/icd.d/nvidia_icd.json \
+    ROBODOJO_SIM_REPO=/workspace/RoboDojo \
+    ROBODOJO_SIM_FALLBACKS="" \
+    EXP_PATH=/workspace/RoboDojo/third_party/IsaacLab/apps \
+    PYTHONPATH=/workspace:/workspace/RoboDojo:/workspace/RoboDojo/XPolicyLab
+
+# Metadata-only checks during a future build; do not initialize Isaac/RTX here.
+RUN python -m pip check && python - <<'PY'
+import sys
+from importlib.metadata import version
+assert sys.version_info[:2] == (3, 11)
+assert sys.executable == '/opt/conda/envs/robodojo/bin/python'
+for name, expected in {'isaacsim': '5.1.0', 'torch': '2.7.0+cu128',
+                       'torchvision': '0.22.0+cu128', 'torchaudio': '2.7.0+cu128'}.items():
+    assert version(name) == expected, (name, version(name))
+print('CuRobo distribution version:', version('nvidia-curobo'))
+PY
+
+# Do not reuse the original entrypoint: it activates /root/miniconda3/RoboDojo.
+# PATH already selects the environment, including when launcher overrides command.
+CMD ["/opt/conda/envs/robodojo/bin/python", "-m", "robodojo_capture.bundle", "--help"]

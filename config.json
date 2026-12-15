@@ -1,0 +1,15 @@
+{
+  "image": "robodojo-capture:5.1.0-fixed-offline-exts-v2",
+  "bundle": "./bundle",
+  "assets": "./assets/Assets",
+  "output": "./output",
+  "cache": "./cache",
+  "gpu": 0,
+  "minimum_free_mib": 9000,
+  "accept_eula": true,
+  "sim_python": "/opt/conda/envs/robodojo/bin/python",
+  "experience": "isaaclab.python.headless.rendering.kit",
+  "graphics": null,
+  "offline_extensions": true,
+  "gui_experience": "isaaclab.python.rendering.kit"
+}
